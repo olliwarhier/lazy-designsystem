@@ -2,20 +2,21 @@
 // Wird im Browser gespeichert (localStorage), damit beide Seiten dieselben Paletten nutzen.
 import { DEFAULT_CATEGORIES, DEFAULT_OPTIONS, DEFAULT_SCALE, withDefaults, type PaletteSettings, type ThemeConfig } from '@lazy-designsystem/engine';
 
-// v2: Kontrast-Skala, Kategorien und neue Standardpaletten (Spec 02, 2. Fassung)
-const KEY = 'lazy-ds-prototyp-v2';
+// v3: Kontrast-Zonen, Annähern, neue Ranges und Chroma-Standards (Spec 02, 3. Fassung)
+const KEY = 'lazy-ds-prototyp-v3';
 
 const palette = (id: string, name: string, hue: number, category: 'neutral' | 'color'): PaletteSettings => {
   const cat = DEFAULT_CATEGORIES.find((c) => c.id === category)!;
   return { id, name, type: cat.type, category, hue, ownChroma: false, chromaMax: cat.chromaMax, chromaMin: cat.chromaMin, curve: 'falling' };
 };
 
-/** Standardwerte nach Olli (29.10.2026) */
+/** Standardwerte nach Olli (29.10.2026, Chroma und Annähern 18.12.2026) */
 export const defaultConfig = (): ThemeConfig =>
   withDefaults({
     scale: structuredClone(DEFAULT_SCALE),
     categories: structuredClone(DEFAULT_CATEGORIES),
     sharedChroma: true,
+    approach: 0.5,
     palettes: [
       palette('slate', 'slate', 250, 'neutral'),
       palette('blue', 'blue', 250, 'color'),
@@ -96,6 +97,7 @@ export function replaceStudio(next: ThemeConfig) {
   studio.scale = n.scale;
   studio.categories = n.categories;
   studio.sharedChroma = n.sharedChroma;
+  studio.approach = n.approach;
   studio.palettes = n.palettes;
   studio.groups = n.groups;
   studio.focus = n.focus;

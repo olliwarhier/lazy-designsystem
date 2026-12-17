@@ -1,11 +1,11 @@
 <script lang="ts">
-  // Prototyp Tint-Generator nach Spezifikation 02 (2. Fassung) und Konzept 13: Matrix mit Seitenpanel.
+  // Prototyp Tint-Generator nach Spezifikation 02 (3. Fassung, Kontrast-Zonen) und Konzept 13: Matrix mit Seitenpanel.
   import {
     buildScale,
     CHROMA_CAP,
     contrast,
     effectivePalette,
-    generatePalette,
+    generatePalettes,
     type PaletteCategory,
     type PaletteSettings,
     type PaletteType,
@@ -20,16 +20,16 @@
 
   const scale = $derived(buildScale(studio.scale));
   const system = $derived(studio.scale.system);
-  const isContrast = $derived(studio.scale.basis === 'contrast');
 
   type Row = { p: PaletteSettings; eff: PaletteSettings; tints: (Tint & { text: string; value: number })[] };
+  const generated = $derived(generatePalettes(studio.palettes.map((p) => effectivePalette(p, studio)), scale, studio.approach));
   const rows = $derived(
     studio.palettes.map((p): Row => {
       const eff = effectivePalette(p, studio);
-      const tints = generatePalette(eff, scale).map((t) => {
+      const tints = generated[p.id].map((t) => {
         const w = contrast(t.rgb, WHITE, system);
         const k = contrast(t.rgb, BLACK, system);
-        // Wert im Swatch (nur Lightness): gegen den Messbezug, helle Stufen gegen den dunklen Hintergrund, dunkle gegen den hellen
+        // Wert im Swatch: gegen den Messbezug, helle Stufen gegen den dunklen Hintergrund, dunkle gegen den hellen
         const value = contrast(t.rgb, t.l >= scale.center ? scale.darkBg : scale.lightBg, system);
         return { ...t, text: w > k ? '#fff' : '#000', value };
       });
@@ -207,6 +207,24 @@
         {/each}
       </div>
     </div>
+    <div class="row">
+      <span class="lbl">Paletten-Chroma annähern</span>
+      <div class="seg" role="radiogroup" aria-label="Paletten-Chroma annähern">
+        {#each [0, 0.5, 1] as a}
+          <button type="button" role="radio" aria-checked={studio.approach === a} onclick={() => (studio.approach = a)}>{a * 100} %</button>
+        {/each}
+      </div>
+      <small>Zieht Color-Paletten einer Kategorie pro Stufe zum Chroma der schwächsten. Neutral nie.</small>
+    </div>
+    <div class="row">
+      <span class="lbl">Paletten-Range</span>
+      <label class="bg">Hell <input type="number" min="95" max="100" step="1" value={studio.scale.upper} onchange={(e) => (studio.scale.upper = step(+e.currentTarget.value, 95, 100))} aria-label="Oberer Außenpunkt (Lightness 95–100)" /></label>
+      <label class="bg">Dunkel <input type="number" min="10" max="20" step="1" value={studio.scale.lower} onchange={(e) => (studio.scale.lower = step(+e.currentTarget.value, 10, 20))} aria-label="Unterer Außenpunkt (Lightness 10–20)" /></label>
+      <small>Lightness, hell 95–100, dunkel 10–20 · Mindestabstand {scale.minGap} L</small>
+    </div>
+    {#if !scale.ok}
+      <p class="hint" role="status">Mit diesen Referenzflächen passen nicht alle {studio.scale.steps} Stufen mit Mindestabstand {scale.minGap} L. Die Skala ist nur eine Näherung.</p>
+    {/if}
     <div class="row top">
       <span class="lbl">Gemeinsames Chroma</span>
       <label class="switch">
@@ -228,7 +246,7 @@
       {/if}
     </div>
     <details class="advanced">
-      <summary>Erweitert <small>{system === 'apca' ? 'APCA' : 'WCAG 2'} · {isContrast ? 'Kontrast' : 'Lightness'} · {studio.scale.upper}–{studio.scale.lower}</small></summary>
+      <summary>Erweitert <small>{system === 'apca' ? 'APCA' : 'WCAG 2'} · Referenzen {Math.round(studio.scale.lightBg.l)} / {Math.round(studio.scale.darkBg.l)}</small></summary>
       <div class="adv">
         <div class="row">
           <span class="lbl">Algorithmus</span>
@@ -239,15 +257,7 @@
           <small>{system === 'apca' ? 'Wahrnehmungsbasiert, genauer bei dunklen Farben und Schriftgrößen.' : 'Gesetzlicher Standard (EU: European Accessibility Act).'}</small>
         </div>
         <div class="row">
-          <span class="lbl">Stufen-Basis</span>
-          <div class="seg" role="radiogroup" aria-label="Stufen-Basis">
-            <button type="button" role="radio" aria-checked={isContrast} onclick={() => (studio.scale.basis = 'contrast')}>Kontrast</button>
-            <button type="button" role="radio" aria-checked={!isContrast} onclick={() => (studio.scale.basis = 'lightness')}>Lightness</button>
-          </div>
-          <small>{isContrast ? 'Gleiche Stufe = gleicher Kontrast in allen Paletten.' : 'Gleiche Stufe = gleiche OKLCH-Lightness, Verteilung über eine Kurve.'}</small>
-        </div>
-        <div class="row">
-          <span class="lbl">Kontrast-Hintergründe</span>
+          <span class="lbl">Referenzflächen</span>
           <label class="bg">
             <i style:background={css(studio.scale.lightBg)}></i> Hell
             <input type="text" value={bgText(studio.scale.lightBg)} onchange={(e) => setBg('lightBg', e.currentTarget.value)} aria-label="Heller Kontrast-Hintergrund" />
@@ -256,32 +266,8 @@
             <i style:background={css(studio.scale.darkBg)}></i> Dunkel
             <input type="text" value={bgText(studio.scale.darkBg)} onchange={(e) => setBg('darkBg', e.currentTarget.value)} aria-label="Dunkler Kontrast-Hintergrund" />
           </label>
-          <small>{isContrast ? 'Messbezug: legt die Stufen fest.' : 'Messbezug für die Kontrastwerte in den Swatches.'}</small>
+          <small>Messbezug, legt die Stufen fest. Hell L 95–100, dunkel L 10–25.</small>
         </div>
-        <div class="grid">
-          {#if !isContrast}
-            <label>
-              <span>Verteilung <output>{studio.scale.distribution.toFixed(2)}</output></span>
-              <input type="range" min="0" max="1" step="0.05" bind:value={studio.scale.distribution} />
-              <small>1 = dynamisch (Stufen zum Rand), 0 = linear</small>
-            </label>
-          {/if}
-          <label>
-            <span>Oberer Außenpunkt <output>{studio.scale.upper}</output></span>
-            <input type="range" min="90" max="100" step="1" bind:value={studio.scale.upper} />
-            <small>Mindestabstand {scale.minGap} L</small>
-          </label>
-          <label>
-            <span>Unterer Außenpunkt <output>{studio.scale.lower}</output></span>
-            <input type="range" min="0" max="20" step="1" bind:value={studio.scale.lower} />
-          </label>
-        </div>
-        {#if !isContrast}
-          <p class="meta">
-            Hell: erster Abstand {scale.light.g.toFixed(1)}{scale.light.fixedG ? ' (festgesetzt)' : ''}, r {scale.light.r.toFixed(2)} ·
-            Dunkel: erster Abstand {scale.dark.g.toFixed(1)}{scale.dark.fixedG ? ' (festgesetzt)' : ''}, r {scale.dark.r.toFixed(2)}
-          </p>
-        {/if}
       </div>
     </details>
   </section>
@@ -296,7 +282,6 @@
             <th scope="col" class:center={i === scale.centerIndex}>{l}</th>
           {/each}
         </tr>
-        {#if isContrast}
           <tr class="contrasts">
             <th scope="row" class="name">{system === 'apca' ? 'Kontrast Lc' : 'Kontrast'}</th>
             {#each scale.values as l, i}
@@ -309,7 +294,6 @@
               >{fmt(scale.contrasts[i])}</th>
             {/each}
           </tr>
-        {/if}
       </thead>
       {#each byCategory as { c, rows: catRows } (c.id)}
         <tbody>
@@ -335,11 +319,7 @@
               </th>
               {#each tints as t, i (t.l)}
                 <td class="sw" class:center={i === scale.centerIndex} style:background={t.hex} style:color={t.text} title="{t.name} · {t.oklch} → {t.hex}">
-                  {#if isContrast}
-                    <span>L {Math.round(t.lReal)}</span>
-                  {:else}
-                    <span>{fmt(t.value)}</span>
-                  {/if}
+                  <span>L {Math.round(t.lReal)}</span>
                   <span class="c">C {t.cMapped.toFixed(3).slice(1)}</span>
                 </td>
               {/each}
@@ -352,11 +332,7 @@
     </table>
   </div>
   <p class="legend">
-    {#if isContrast}
-      Kopfzeile: Kontrast jeder Stufe, hell gegen den dunklen Hintergrund, dunkel gegen den hellen. Er gilt für alle Paletten. Im Swatch: echtes L und Chroma.
-    {:else}
-      Im Swatch: Kontrast ({system === 'apca' ? 'Lc' : 'Verhältnis'}), helle Stufen gegen den dunklen Hintergrund, dunkle gegen den hellen, darunter das Chroma.
-    {/if}
+    Kopfzeile: Kontrast jeder Stufe, hell gegen den dunklen Hintergrund, dunkel gegen den hellen. Er gilt für alle Paletten. Im Swatch: echtes L und Chroma.
     Die markierte Spalte ist das Zentrum (nur für Outlines). Zeile anklicken öffnet die Einstellungen der Palette.
   </p>
 
