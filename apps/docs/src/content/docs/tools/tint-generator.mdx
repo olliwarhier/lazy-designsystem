@@ -1,6 +1,6 @@
 ---
 title: Tint-Generator
-description: Paletten nach Spezifikation 02 (2. Fassung) – Stufen nach Kontrast oder Lightness, Chroma-Kurve, Gamut-Mapping auf sRGB.
+description: Paletten nach Spezifikation 02 (3. Fassung) – Stufen nach Kontrast-Zonen, Chroma-Kurve mit Annähern, Gamut-Mapping auf sRGB.
 tableOfContents: false
 sidebar:
   order: 1
@@ -11,28 +11,23 @@ sidebar:
 
 import TintGenerator from '../../../tools/TintGenerator.svelte';
 
-Alle Paletten teilen sich dieselben Stufen. Sichtbar sind nur Stufenzahl und Chroma, Algorithmus, Stufen-Basis, Kontrast-Hintergründe und Außenpunkte liegen unter „Erweitert“. Neutral- und Color-Paletten stehen in eigenen Kategorien, jede Kategorie hat ihr gemeinsames Chroma. Eine Zeile anklicken öffnet die Einstellungen der Palette. Die Paletten stehen danach im [Theme-Builder](../theme-builder/) zur Verfügung.
+Alle Paletten teilen sich dieselben Stufen. Sichtbar sind Stufenzahl, Paletten-Chroma annähern, Paletten-Range und das gemeinsame Chroma der Kategorien. Algorithmus und Referenzflächen liegen unter „Erweitert“. Eine Zeile anklicken öffnet die Einstellungen der Palette. Die Paletten stehen danach im [Theme-Builder](../theme-builder/) zur Verfügung.
 
 <TintGenerator client:only="svelte" />
 
-## So wird gerechnet
+## So wird gerechnet: Kontrast-Zonen
 
-**Stufen-Basis „Kontrast" (Standard)**
-
-- Gemessen wird gegen zwei Kontrast-Hintergründe (Standard `oklch(0.98 0 0)` und `oklch(0.2 0 0)`): helle Stufen gegen den dunklen, dunkle gegen den hellen.
-- **Zentrum:** gleicher Kontrast zu beiden Hintergründen (APCA L 70, Lc 48). Es ist nur für Outlines da.
-- **Pflichtstufen:** APCA Large 60 · Body 75 · Caption 90 · Maximum 100 (bei 7 Stufen Large und Caption). WCAG Body 7 · Caption 10 · Maximum 15 (bei 7 Stufen Body und Maximum). Dazu die Außenpunkte.
-- **Weitere Stufen** halbieren die größte Kontrastlücke (APCA linear, WCAG logarithmisch).
+- **Referenzflächen:** Gemessen wird gegen zwei Graustufen (Standard L 98 und L 20, nur Messbezug): helle Stufen gegen die dunkle, dunkle gegen die helle.
+- **Zentrum:** gleicher Kontrast zu beiden Referenzen (APCA L 70, Lc 49). Es ist nur für Outlines da.
+- **Grenzen nach Priorität:** APCA Lc 75 → 90 → 60, WCAG 7 → 13 → 10 → 5. Pro Seite werden so viele zugeschaltet, wie Plätze frei sind (Stufen − 1) / 2 − 1. Eine Grenze wird zur kontraststärkeren Seite gerundet und erreicht ihr Niveau immer.
+- **Zonen:** zwischen zwei Grenzen und zwischen äußerster Grenze und Außenpunkt. Freie Plätze gehen reihum an die Zonen, die äußerste zuerst. In einer Zone liegen die Stufen gleichmäßig in L.
+- **Paletten-Range:** oberer Außenpunkt 95–100, unterer 10–20.
+- **Mindestabstand:** 3 L, wenn der obere Außenpunkt 100 ist, sonst 2 L. Passt eine Stufenzahl mit diesen Einstellungen nicht, zeigt das Werkzeug einen Hinweis.
 - Der Stufenname ist das L der Neutral-Stufe. Bunte Paletten suchen das L, bei dem sie denselben Kontrast erreichen. Deshalb weicht ihr echtes L um einige Punkte ab.
 
-**Stufen-Basis „Lightness" (Erweitert)**
+**Chroma**
 
-- Zentrum fest: APCA L 70, WCAG L 57.
-- Die Abstände bilden eine geometrische Reihe a, a·r, a·r², … vom Zentrum zum Außenpunkt. Liegt der erste Abstand unter 10, wird er auf 10 gesetzt (notfalls 8).
-- Regler „Verteilung": 1 nutzt den kleinsten Faktor r, bei dem der letzte Abstand noch den Mindestabstand schafft, aber nie unter 0,5. Die dunkle Seite bekommt den halben Schub.
-
-**Für beide**
-
-- **Mindestabstand:** 3 L, wenn der obere Außenpunkt 100 ist, sonst 2 L.
-- **Chroma:** C = Min + (Max − Min) × (1 − d²), d über die Stufe gemessen. Das Minimum wirkt hell voll, dunkel halb. „Konstant" nutzt überall das Maximum. Danach Gamut-Mapping nach CSS Color 4.
+- C = Min + (Max − Min) × (1 − d²), d über die Stufe gemessen. Das Minimum wirkt hell voll, dunkel halb. Nur L 100 und L 0 haben fest C = 0. „Konstant“ nutzt überall das Maximum. Danach Gamut-Mapping nach CSS Color 4.
+- **Paletten-Chroma annähern** (0 / 50 / 100 %, Standard 50 %): pro Stufe wird das Chroma jeder Color-Palette zum kleinsten Chroma ihrer Kategorie gezogen. Neutral wird nie angenähert, eigene Kategorien nur unter sich.
+- Standard: Neutral Max 0,025 / Min 0,01, Color Max 0,18 / Min 0,025.
 - **Neue Palette:** Hue der vorherigen Zeile + 45°, Name aus dem Hue.

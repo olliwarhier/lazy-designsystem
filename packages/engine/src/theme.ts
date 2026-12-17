@@ -10,7 +10,7 @@ import {
   presetValue,
   type PresetKey,
 } from './contrast.js';
-import { DEFAULT_CATEGORIES, generatePalette, resolvePalette, type PaletteCategory, type PaletteSettings, type Rgb, type Tint } from './palette.js';
+import { DEFAULT_CATEGORIES, generatePalettes, resolvePalette, type PaletteCategory, type PaletteSettings, type Rgb, type Tint } from './palette.js';
 import {
   MODES,
   buildSlots,
@@ -50,6 +50,8 @@ export interface ThemeConfig {
   categories: PaletteCategory[];
   /** Gemeinsames Chroma: Paletten ohne „Eigenes Chroma" nutzen die Werte ihrer Kategorie */
   sharedChroma: boolean;
+  /** Paletten-Chroma annähern (0 / 0,5 / 1): Color-Paletten einer Kategorie pro Stufe zum kleinsten Chroma ziehen */
+  approach: number;
   /** Palette (ID) je Rollengruppe; Signal und Information optional */
   groups: Partial<Record<GroupKey, string | null>>;
   /** Fokusring außen: Palette (ID) oder null = Schwarz */
@@ -643,6 +645,7 @@ export function withDefaults(config: Partial<ThemeConfig> & Pick<ThemeConfig, 's
     focus: null,
     overrides: {},
     sharedChroma: true,
+    approach: 0.5,
     ...base,
     categories,
     palettes,
@@ -675,9 +678,9 @@ export function buildTheme(input: Partial<ThemeConfig> & Pick<ThemeConfig, 'scal
   const scale = buildScale(config.scale);
   const slots = buildSlots(config.options);
   const tints: Record<Scheme, Record<string, Tint[]>> = { light: {}, dark: {} };
-  for (const raw of config.palettes) {
-    const p = effectivePalette(raw, config);
-    tints.light[p.id] = generatePalette(p, scale);
+  const generated = generatePalettes(config.palettes.map((p) => effectivePalette(p, config)), scale, config.approach);
+  for (const p of config.palettes) {
+    tints.light[p.id] = generated[p.id];
     // Dark nutzt dieselben Tints, die Palette wird nicht überschrieben
     tints.dark[p.id] = tints.light[p.id];
   }

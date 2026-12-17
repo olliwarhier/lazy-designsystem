@@ -23,8 +23,8 @@ export interface PaletteCategory {
 }
 
 export const DEFAULT_CATEGORIES: PaletteCategory[] = [
-  { id: 'neutral', name: 'Neutral', type: 'neutral', chromaMax: 0.02, chromaMin: 0 },
-  { id: 'color', name: 'Color', type: 'color', chromaMax: 0.16, chromaMin: 0.05 },
+  { id: 'neutral', name: 'Neutral', type: 'neutral', chromaMax: 0.025, chromaMin: 0.01 },
+  { id: 'color', name: 'Color', type: 'color', chromaMax: 0.18, chromaMin: 0.025 },
 ];
 
 export interface PaletteSettings {
@@ -143,22 +143,63 @@ function makeTint(name: string, step: number, l: number, c: number, h: number, i
   };
 }
 
-/** Erzeugt alle Tints einer Palette (absteigend nach Lightness) */
+/**
+ * Erzeugt alle Tints einer Palette (absteigend nach Lightness).
+ * chroma: optional das Chroma je Stufe (z. B. aus generatePalettes mit Annähern), sonst die Kurve.
+ */
 export function generatePalette(
   p: PaletteSettings,
   scaleOrSettings: Scale | Partial<ScaleSettings>,
+  chroma?: number[],
 ): Tint[] {
   const scale = 'values' in scaleOrSettings ? scaleOrSettings : buildScale(scaleOrSettings);
-  return scale.values.map((l) => {
+  return scale.values.map((l, i) => {
     // Weiß und Schwarz haben kein Chroma
-    const c = l >= 100 || l <= 0 ? 0 : chromaAt(l, scale, p);
-    const real = scale.basis === 'contrast' ? matchContrast(scale, l, c, p.hue) : l;
-    return makeTint(p.name, l, real, c, p.hue, l === scale.center);
+    const c = l >= 100 || l <= 0 ? 0 : (chroma?.[i] ?? chromaAt(l, scale, p));
+    return makeTint(p.name, l, matchContrast(scale, l, c, p.hue), c, p.hue, l === scale.center);
   });
 }
 
+/** größtes Chroma ≤ c, das nach dem Kontrast-Abgleich bei dieser Stufe ins sRGB-Gamut passt */
+export function maxFitChroma(scale: Scale, step: number, c: number, h: number): number {
+  const fits = (x: number) => x <= maxChroma(matchContrast(scale, step, x, h), h) + 1e-4;
+  if (c <= 0 || fits(c)) return Math.max(0, c);
+  let lo = 0;
+  let hi = c;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
- * Modus Kontrast (Spec 02, 4.3): echtes L, bei dem die Farbe (nach Gamut-Mapping) denselben Kontrast
+ * Alle Paletten auf einmal, mit „Paletten-Chroma annähern" (Spec 02, 6.3).
+ * approach 0–1: Pro Stufe wird das Chroma jeder Color-Palette zum kleinsten (gamut-gekappten) Chroma
+ * ihrer Kategorie gezogen. Neutral wird nie angenähert. Paletten müssen bereits aufgelöst sein (resolvePalette).
+ */
+export function generatePalettes(palettes: PaletteSettings[], scale: Scale, approach = 0): Record<string, Tint[]> {
+  const a = Math.max(0, Math.min(1, approach));
+  const out: Record<string, Tint[]> = {};
+  const mixed = palettes.filter((p) => a > 0 && p.type === 'color');
+  const own = new Map<string, number[]>();
+  for (const p of mixed) own.set(p.id, scale.values.map((l) => (l >= 100 || l <= 0 ? 0 : maxFitChroma(scale, l, chromaAt(l, scale, p), p.hue))));
+  for (const p of palettes) {
+    const mine = own.get(p.id);
+    if (!mine) {
+      out[p.id] = generatePalette(p, scale);
+      continue;
+    }
+    const group = mixed.filter((q) => (q.category ?? q.type) === (p.category ?? p.type)).map((q) => own.get(q.id)!);
+    const chroma = mine.map((c, i) => c + (Math.min(...group.map((g) => g[i])) - c) * a);
+    out[p.id] = generatePalette(p, scale, chroma);
+  }
+  return out;
+}
+
+/**
+ * Kontrast-Abgleich (Spec 02, 4.3): echtes L, bei dem die Farbe (nach Gamut-Mapping) denselben Kontrast
  * zum Messbezug hat wie die Neutral-Stufe. APCA und WCAG hängen nur von der Luminanz ab.
  */
 export function matchContrast(scale: Scale, step: number, c: number, h: number): number {

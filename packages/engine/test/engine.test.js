@@ -1,83 +1,107 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lightnessScale, buildScale, generatePalette, resolvePalette, chromaAt, buildTheme, toCss, contrast, meetsMin, PRESETS } from '../dist/index.js';
+import { buildScale, generatePalette, generatePalettes, resolvePalette, chromaAt, buildTheme, toCss, contrast, meetsMin, PRESETS, CONTRAST_BOUNDS } from '../dist/index.js';
 
-const scale = (s) => lightnessScale(s).values.join(' ');
 const std = (s) => buildScale(s).values.join(' ');
+const refs = (l, d, upper, lower) => ({ lightBg: { l, c: 0, h: 0 }, darkBg: { l: d, c: 0, h: 0 }, upper, lower });
 
-test('Kontrast (Standard): Skalen aus Spec 02, 4 (APCA, Hintergründe 0.98 / 0.2)', () => {
-  assert.equal(std({ steps: 7 }), '100 92 77 70 62 37 10');
-  assert.equal(std({ steps: 11 }), '100 97 92 85 77 70 62 51 37 23 10');
-  assert.equal(std({ steps: 15 }), '100 97 92 88 85 81 77 70 62 57 51 44 37 23 10');
-  const sc = buildScale({ steps: 11 });
-  // Pflichtstufen: Large 60 · Body 75 · Caption 90 · Maximum 100, beidseitig
-  assert.deepEqual(sc.contrasts.map(Math.round), [107, 100, 90, 76, 61, 49, 60, 75, 90, 100, 102]);
+test('Kontrast-Zonen: Standard APCA (Referenzen 98 / 20, Range 100 / 10)', () => {
+  assert.equal(std({ steps: 7 }), '100 93 85 70 50 37 10');
+  assert.equal(std({ steps: 9 }), '100 93 85 77 70 62 50 37 10');
+  assert.equal(std({ steps: 11 }), '100 96 93 85 77 70 62 50 37 24 10');
+  assert.equal(std({ steps: 13 }), '100 96 93 88 85 77 70 62 50 44 37 24 10');
+  assert.equal(std({ steps: 15 }), '100 96 93 88 85 81 77 70 62 56 50 44 37 24 10');
+  assert.deepEqual(buildScale({ steps: 11 }).contrasts.map(Math.round), [107, 98, 92, 76, 61, 49, 60, 76, 90, 99, 102]);
 });
 
-test('Kontrast (Standard): WCAG ohne Large, Zentrum 57', () => {
-  assert.equal(std({ steps: 7, system: 'wcag' }), '100 94 71 57 45 25 10');
-  assert.equal(std({ steps: 11, system: 'wcag' }), '100 94 81 71 64 57 51 45 37 25 10');
+test('Kontrast-Zonen: Standard WCAG', () => {
+  const w = (steps) => std({ steps, system: 'wcag' });
+  assert.equal(w(7), '100 89 71 57 45 29 10');
+  assert.equal(w(9), '100 89 81 71 57 45 36 29 10');
+  assert.equal(w(11), '100 89 81 71 63 57 52 45 36 29 10');
+  assert.equal(w(13), '100 94 89 81 71 63 57 52 45 36 29 20 10');
+  assert.equal(w(15), '100 94 89 85 81 71 63 57 52 45 36 33 29 20 10');
 });
 
-test('Lightness: Beispiele aus Spec 02, 5.4 (APCA, g nur als Minimum)', () => {
-  assert.equal(scale({ steps: 11, distribution: 1 }), '100 97 93 87 80 70 52 37 26 17 10');
-  assert.equal(scale({ steps: 11, distribution: 0.5 }), '100 96 91 86 80 70 55 42 30 19 10');
-  assert.equal(scale({ steps: 11, distribution: 0 }), '100 95 90 85 80 70 58 46 34 22 10');
-  assert.equal(scale({ steps: 15, distribution: 1 }), '100 97 94 91 87 84 80 70 58 47 37 29 22 15 10');
-  assert.equal(scale({ steps: 7, distribution: 1 }), '100 96 87 70 44 25 10');
-  assert.equal(scale({ steps: 7, distribution: 0 }), '100 90 80 70 50 30 10');
+test('Kontrast-Zonen: Grenzfälle (Referenzen und Range)', () => {
+  assert.equal(std({ steps: 11, ...refs(95, 20, 95, 15) }), '95 93 88 85 77 68 57 45 30 23 15');
+  assert.equal(std({ steps: 15, ...refs(95, 20, 95, 15) }), '95 93 90 87 85 81 77 68 57 52 45 38 30 23 15');
+  assert.equal(std({ steps: 11, system: 'wcag', ...refs(95, 20, 95, 15) }), '95 89 81 71 63 56 50 43 34 27 15');
+  assert.equal(std({ steps: 11, ...refs(100, 25, 100, 20) }), '100 96 93 86 78 71 64 53 41 31 20');
+  assert.equal(std({ steps: 15, system: 'wcag', ...refs(100, 25, 100, 20) }), '100 96 93 89 85 75 66 60 54 46 38 35 31 26 20');
 });
 
-test('Lightness: Beispiele aus Spec 02, 5.4 (WCAG, Zentrum 57)', () => {
-  assert.equal(scale({ steps: 11, system: 'wcag' }), '100 97 92 85 74 57 43 32 23 16 10');
-  assert.equal(scale({ steps: 11, system: 'wcag', distribution: 0 }), '100 92 84 75 67 57 47 38 29 19 10');
-  assert.equal(scale({ steps: 15, system: 'wcag' }), '100 97 93 89 83 76 68 57 47 39 32 25 20 14 10');
-});
-
-test('Lightness: Grenzfall 15 Steps, Außenpunkt 90 → g = 8, alle Abstände 2', () => {
-  const { values } = lightnessScale({ steps: 15, upper: 90 });
-  assert.deepEqual(values.slice(0, 8), [90, 88, 86, 84, 82, 80, 78, 70]);
-});
-
-test('Mindestabstand 3 L bei Außenpunkt 100, sonst 2 L, Zentrumsabstand ≥ 8 im Modus Lightness', () => {
-  for (const basis of ['contrast', 'lightness'])
+test('Kontrast-Zonen: Eigenschaften über alle erlaubten Einstellungen', () => {
+  let fails = 0;
+  for (const system of ['apca', 'wcag'])
     for (const steps of [7, 9, 11, 13, 15])
-      for (const upper of [90, 95, 100])
-        for (const lower of [0, 10, 20])
-          for (const distribution of [0, 0.5, 1])
-            for (const system of ['apca', 'wcag']) {
-              const sc = buildScale({ basis, steps, upper, lower, distribution, system });
+      for (const l of [95, 98, 100])
+        for (const d of [10, 15, 20, 25])
+          for (const upper of [95, 100])
+            for (const lower of [10, 15, 20]) {
+              const sc = buildScale({ system, steps, ...refs(l, d, upper, lower) });
               const v = sc.values;
-              const gap = upper === 100 ? 3 : 2;
               assert.equal(v.length, steps);
               assert.equal(v[0], upper);
               assert.equal(v.at(-1), lower);
-              for (let i = 1; i < v.length; i++) assert.ok(v[i - 1] - v[i] >= gap, `${basis} ${system} ${v}`);
-              if (basis === 'lightness') {
-                const c = sc.centerIndex;
-                assert.ok(v[c - 1] - v[c] >= 8 && v[c] - v[c + 1] >= 8, `${system} ${v}`);
+              assert.equal(sc.minGap, upper === 100 ? 3 : 2);
+              if (!sc.ok) {
+                fails++;
+                continue;
               }
+              for (let i = 1; i < v.length; i++) assert.ok(v[i - 1] - v[i] >= sc.minGap, `${system} ${v}`);
+              // jede Grenze erreicht ihr Kontrastniveau
+              for (const [side, sign] of [[sc.light, -1], [sc.dark, 1]])
+                side.kinds.forEach((k, i) => {
+                  if (k !== 'bound') return;
+                  const idx = sc.centerIndex + sign * (i + 1);
+                  const b = side.bounds[side.kinds.slice(0, i).filter((x) => x === 'bound').length];
+                  assert.ok(sc.contrasts[idx] >= b - 1e-6, `${system} ${steps} Grenze ${b}: ${sc.contrasts[idx]}`);
+                });
             }
+  // nur WCAG ab 11 Stufen mit Referenzen 100 / 10 passt nicht
+  assert.equal(fails, 9);
+});
+
+test('Kontrast-Zonen: Grenzen nach Priorität', () => {
+  assert.deepEqual(CONTRAST_BOUNDS.apca, [75, 90, 60]);
+  assert.deepEqual(CONTRAST_BOUNDS.wcag, [7, 13, 10, 5]);
+  assert.deepEqual(buildScale({ steps: 7 }).light.bounds, [75, 90]);
+  assert.deepEqual(buildScale({ steps: 9 }).dark.bounds, [60, 75, 90]);
 });
 
 const blue = { id: 'b', name: 'blue', type: 'color', hue: 253, chromaMax: 0.2, chromaMin: 0.05 };
 
-test('Chroma: über Lightness gemessen, Minimum hell voll und dunkel halb', () => {
-  const sc = lightnessScale({ steps: 11 });
-  assert.equal(chromaAt(70, sc, blue), 0.2);
+test('Chroma: Kurve über Lightness, Minimum hell voll und dunkel halb', () => {
+  const sc = buildScale({ steps: 11 });
+  assert.equal(chromaAt(sc.center, sc, blue), 0.2);
   assert.ok(Math.abs(chromaAt(100, sc, blue) - 0.05) < 1e-9);
   assert.ok(Math.abs(chromaAt(10, sc, blue) - 0.125) < 1e-9);
-  // gleiche Lightness → gleiches Chroma, unabhängig von der Stepzahl
-  assert.equal(chromaAt(80, lightnessScale({ steps: 11 }), blue), chromaAt(80, lightnessScale({ steps: 15 }), blue));
 });
 
-test('Palette: Namen nach Lightness, Weiß ohne Chroma, Gamut-Kappung markiert', () => {
-  const p = generatePalette(blue, { steps: 11, basis: 'lightness' });
+test('Palette: Namen nach Stufe, Weiß ohne Chroma, Außenpunkt unter 100 mit Chroma', () => {
+  const p = generatePalette(blue, { steps: 11 });
   assert.equal(p[0].name, 'blue-100');
   assert.equal(p[0].hex, '#ffffff');
-  assert.equal(p[0].clipped, false);
   assert.ok(p.find((t) => t.l === 70).isCenter);
-  assert.ok(p.some((t) => t.clipped));
+  const q = generatePalette(blue, { steps: 11, upper: 97 });
+  assert.ok(q[0].c > 0.04);
+});
+
+test('Annähern: nur innerhalb der Kategorie, Neutral nie', () => {
+  const sc = buildScale({ steps: 11 });
+  const cat = (id, type, hue, category) => ({ id, name: id, type, category, hue, chromaMax: 0.18, chromaMin: 0.025 });
+  const ps = [cat('n', 'neutral', 250, 'neutral'), cat('b', 'color', 250, 'color'), cat('y', 'color', 90, 'color'), cat('a', 'color', 330, 'accent')];
+  const off = generatePalettes(ps, sc, 0);
+  const full = generatePalettes(ps, sc, 1);
+  const half = generatePalettes(ps, sc, 0.5);
+  const i = sc.values.indexOf(93);
+  // 100 %: Blau und Gelb gleich, Neutral unverändert, eigene Kategorie nur unter sich
+  assert.ok(Math.abs(full.b[i].c - full.y[i].c) < 1e-9);
+  assert.equal(full.n[i].c, off.n[i].c);
+  assert.ok(full.a[i].c >= full.b[i].c - 1e-9);
+  // 50 % liegt dazwischen
+  assert.ok(half.b[i].c <= off.b[i].c + 1e-9 && half.b[i].c >= full.b[i].c - 1e-9);
 });
 
 test('Kontrast: jede Palette hat je Stufe denselben Kontrast wie Neutral', () => {
@@ -110,11 +134,11 @@ const palettes = [
 const groups = { neutral: 'n', brand: 'v', action: 'b', error: 'r', warning: 'a', success: 'g', information: 'b' };
 const config = (extra = {}) => ({ scale: { steps: 11 }, palettes, groups, ...extra, options: { onBasePreset: 'large', ...extra.options } });
 
-test('Theme: Basic-Flächen Light 100 · 97 · 92, Inverted 10 · 23 · 37 (Kontrast-Skala)', () => {
+test('Theme: Basic-Flächen Light 100 · 96 · 93, Inverted 10 · 24 · 37 (Kontrast-Zonen)', () => {
   const { light } = buildTheme(config()).modes;
   const l = (id) => light.byId[id].l;
-  assert.deepEqual([l('surface/default/subtle'), l('surface/default/base'), l('surface/default/bold')], [100, 97, 92]);
-  assert.deepEqual([l('surface/inverted/subtle'), l('surface/inverted/base'), l('surface/inverted/bold')], [10, 23, 37]);
+  assert.deepEqual([l('surface/default/subtle'), l('surface/default/base'), l('surface/default/bold')], [100, 96, 93]);
+  assert.deepEqual([l('surface/inverted/subtle'), l('surface/inverted/base'), l('surface/inverted/bold')], [10, 24, 37]);
 });
 
 test('Theme: jeder gültige Slot erfüllt sein Preset, das Zentrum wird nie gewählt', () => {
